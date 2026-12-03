@@ -1,0 +1,492 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lecture PDF Maker</title>
+<link rel="stylesheet" href="fonts/fonts.css">
+<script>
+  // pick the theme before first paint (saved choice, else follow Windows)
+  (function () {
+    var t = localStorage.getItem("theme");
+    if (!t) t = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+    document.documentElement.dataset.theme = t;
+  })();
+</script>
+<style>
+  :root {
+    --bg: #e7f1fc;
+    --card: #ffffff;
+    --ink: #2a4868;
+    --soft: #6f8eae;
+    --line: #d3e4f5;
+    --field: #f2f8fe;
+    --g1: #8cc2f5;
+    --g2: #b49ff2;
+    --accent: #6f8fe8;
+    --track: #e1eefa;
+    --hl: #ffe39a;
+    --edge: rgba(60, 90, 140, .20);
+    --soft-shadow: rgba(70, 120, 180, .16);
+    --inset-hi: rgba(255, 255, 255, .9);
+    --inset-lo: rgba(70, 120, 180, .08);
+    --dot: rgba(79, 149, 216, .22);
+    --doodle: rgba(70, 110, 160, .15);
+    --ok: #d3f1e5;
+    --danger: #d9708c;
+    --scrim: rgba(42, 72, 104, .22);
+    --sheet: #ffffff;
+    --sheet-line: #c8d6f0;
+    --stamp: #7a66d6;
+    --secret: linear-gradient(135deg, #fff1bd, #e6dcff);
+  }
+  [data-theme="dark"] {
+    --bg: #1d192b;
+    --card: #29233c;
+    --ink: #ebe4fd;
+    --soft: #a99dcb;
+    --line: #3d3557;
+    --field: #221d33;
+    --accent: #c1b1ff;
+    --track: #372f50;
+    --hl: #5b4a8c;
+    --edge: rgba(0, 0, 0, .55);
+    --soft-shadow: rgba(0, 0, 0, .35);
+    --inset-hi: rgba(255, 255, 255, .06);
+    --inset-lo: rgba(0, 0, 0, .25);
+    --dot: rgba(200, 185, 255, .13);
+    --doodle: rgba(225, 215, 255, .10);
+    --ok: #34465a;
+    --danger: #f0a0b6;
+    --scrim: rgba(8, 6, 16, .5);
+    --sheet: #f4f1ff;
+    --sheet-line: #b9b0e6;
+    --stamp: #c9b8ff;
+    --secret: linear-gradient(135deg, #4b3f78, #3a3463);
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    font-family: "DM Sans", "Segoe UI", system-ui, sans-serif; color: var(--ink);
+    background-color: var(--bg);
+    background-image: radial-gradient(var(--dot) 1.2px, transparent 1.3px);
+    background-size: 18px 18px;
+    overflow: hidden; user-select: none; -webkit-user-select: none;
+    transition: background-color .3s, color .3s;
+  }
+  .doodles { position: fixed; inset: 0; pointer-events: none; font-family: "Caveat", "Segoe UI Symbol", cursive; color: var(--doodle); white-space: pre; line-height: .9; transition: color .3s; }
+  .doodles span { position: absolute; }
+
+  /* clay surfaces */
+  .clay {
+    background: var(--card); border-radius: 24px;
+    box-shadow: 4px 5px 0 var(--edge), 10px 12px 26px var(--soft-shadow), inset 2px 2px 4px var(--inset-hi), inset -3px -3px 6px var(--inset-lo);
+    transition: background .3s, box-shadow .3s;
+  }
+
+  .app { position: relative; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 26px 30px 54px; }
+  .top { position: absolute; top: 16px; right: 16px; display: flex; gap: 10px; z-index: 3; }
+  .icon-btn {
+    width: 38px; height: 38px; border-radius: 50%; border: none; background: var(--card); color: var(--soft); cursor: pointer;
+    display: grid; place-items: center; box-shadow: 2px 3px 0 var(--edge), inset 1px 1px 2px var(--inset-hi);
+    transition: transform .15s, color .2s, background .3s;
+  }
+  .icon-btn:hover { color: var(--accent); transform: translateY(-1px); }
+  .icon-btn:active { transform: translate(2px, 3px); box-shadow: none; }
+  .icon-btn svg { width: 17px; height: 17px; }
+  .sun { display: none; } [data-theme="dark"] .sun { display: block; } [data-theme="dark"] .moon { display: none; }
+
+  .logo { width: 70px; height: 70px; margin-bottom: 6px; filter: drop-shadow(3px 4px 0 var(--edge)); transition: transform .3s cubic-bezier(.3,1.6,.5,1); }
+  .logo:hover { transform: rotate(-6deg) scale(1.05); }
+  h1 { margin: 4px 0 4px; font-family: "Fraunces", Georgia, serif; font-size: 30px; font-weight: 700; letter-spacing: -.4px; font-variation-settings: "opsz" 72; }
+  h1 em { font-style: normal; background: linear-gradient(transparent 58%, var(--hl) 58% 90%, transparent 90%); padding: 0 4px; transition: background .3s; }
+  .sub { margin: 0 0 24px; color: var(--soft); font-size: 14px; text-align: center; }
+
+  .card { width: 100%; max-width: 420px; padding: 18px; animation: rise .35s cubic-bezier(.3,1.3,.5,1); }
+  @keyframes rise { from { transform: translateY(10px) scale(.98); opacity: 0; } to { transform: none; opacity: 1; } }
+  .hidden { display: none !important; }
+
+  .input-row { display: flex; gap: 10px; }
+  input[type=text] {
+    flex: 1; min-width: 0; border: none; border-radius: 16px; padding: 14px 15px; font: 500 14.5px "DM Sans", sans-serif;
+    color: var(--ink); background: var(--field); outline: none; user-select: text; -webkit-user-select: text;
+    box-shadow: inset 3px 3px 7px var(--inset-lo), inset -2px -2px 5px var(--inset-hi);
+    transition: box-shadow .2s, background .3s;
+  }
+  input[type=text]::placeholder { color: var(--soft); opacity: .75; }
+  input[type=text]:focus { box-shadow: inset 3px 3px 7px var(--inset-lo), 0 0 0 3px color-mix(in srgb, var(--g2) 40%, transparent); }
+  .shake { animation: shake .35s; }
+  @keyframes shake { 20%,60% { transform: translateX(-5px); } 40%,80% { transform: translateX(5px); } }
+
+  .btn {
+    border: none; border-radius: 16px; padding: 0 20px; height: 48px; font: 700 14.5px "DM Sans", sans-serif; cursor: pointer; white-space: nowrap;
+    color: #fff; background: linear-gradient(135deg, var(--g1), var(--g2));
+    box-shadow: 3px 4px 0 var(--edge), inset 2px 2px 4px rgba(255,255,255,.45), inset -3px -4px 6px rgba(0,0,0,.08);
+    transition: transform .12s, box-shadow .12s, filter .2s; text-shadow: 0 1px 1px rgba(60,60,140,.25);
+  }
+  .btn:hover { filter: brightness(1.05) saturate(1.05); transform: translateY(-1px); }
+  .btn:active { transform: translate(3px, 4px); box-shadow: inset 2px 2px 4px rgba(0,0,0,.12); }
+  .btn.ghost { color: var(--ink); background: var(--track); text-shadow: none; box-shadow: 3px 4px 0 var(--edge), inset 2px 2px 4px var(--inset-hi); }
+  .hint { margin: 12px 2px 0; font-size: 12.5px; color: var(--soft); display: flex; justify-content: space-between; gap: 8px; }
+  .hint b { color: var(--ink); font-weight: 600; }
+  .link { color: var(--accent); cursor: pointer; font-weight: 700; }
+  .link:hover { text-decoration: underline; }
+  .msg { margin: 8px 2px 0; font-size: 13px; color: var(--danger); min-height: 18px; font-weight: 600; }
+
+  /* ---------- working ---------- */
+  .work-head { display: flex; gap: 16px; align-items: center; margin-bottom: 14px; }
+  .stack { position: relative; width: 62px; height: 78px; flex: none; }
+  .sheet {
+    position: absolute; left: 6px; top: 4px; width: 50px; height: 66px; border-radius: 7px; background: var(--sheet);
+    box-shadow: 2px 3px 0 var(--edge), 0 3px 8px var(--soft-shadow); padding: 9px 7px; overflow: hidden;
+  }
+  .sheet i { display: block; height: 4px; border-radius: 2px; background: var(--sheet-line); margin-bottom: 6px; }
+  .sheet i.h { background: #ffd643; width: 75%; }
+  .sheet i.s { width: 55%; }
+  .sheet.new { animation: land .55s cubic-bezier(.3,1.5,.5,1) both; }
+  @keyframes land { from { transform: translateY(-46px) rotate(-18deg) scale(.9); opacity: 0; } 60% { opacity: 1; } }
+  .sheet.ghost { background: transparent; box-shadow: none; border: 2px dashed var(--line); }
+  .sheet.ghost i { background: var(--track); animation: pulse 1.4s ease-in-out infinite; }
+  .sheet.ghost i:nth-child(2) { animation-delay: .2s; } .sheet.ghost i:nth-child(3) { animation-delay: .4s; }
+  @keyframes pulse { 50% { opacity: .35; } }
+  .count {
+    position: absolute; right: -8px; bottom: -6px; min-width: 26px; height: 22px; padding: 0 7px; border-radius: 11px; z-index: 50;
+    background: linear-gradient(135deg, var(--g1), var(--g2)); color: #fff; font: 700 11.5px/22px "DM Sans"; text-align: center;
+    box-shadow: 2px 2px 0 var(--edge);
+  }
+  .count.bump { animation: bump .35s cubic-bezier(.3,1.8,.5,1); }
+  @keyframes bump { 50% { transform: scale(1.3); } }
+  .work-text { flex: 1; min-width: 0; }
+  .stage { font-weight: 700; font-size: 15px; line-height: 1.25; }
+  .detail { color: var(--soft); font-size: 12.5px; margin-top: 3px; min-height: 16px; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pct { font: 700 26px "Fraunces", serif; font-variant-numeric: tabular-nums; background: linear-gradient(135deg, var(--g1), var(--g2)); -webkit-background-clip: text; background-clip: text; color: transparent; flex: none; }
+  .bar { height: 14px; border-radius: 99px; background: var(--track); overflow: hidden; box-shadow: inset 2px 2px 5px var(--inset-lo); }
+  .fill { height: 100%; width: 0%; border-radius: 99px; background: linear-gradient(90deg, var(--g1), var(--g2)); transition: width .6s ease; position: relative; overflow: hidden; box-shadow: inset 0 3px 3px rgba(255,255,255,.45); }
+  .fill::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, rgba(255,255,255,.5), transparent); transform: translateX(-100%); animation: sheen 1.8s ease-in-out infinite; }
+  @keyframes sheen { to { transform: translateX(100%); } }
+  .steps { display: flex; justify-content: space-between; margin-top: 14px; }
+  .dot { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; font-size: 14px; background: var(--track); opacity: .45; transition: all .3s; box-shadow: inset 1px 1px 2px var(--inset-hi); }
+  .dot.ok { opacity: 1; background: var(--ok); }
+  .dot.on { opacity: 1; background: linear-gradient(135deg, color-mix(in srgb, var(--g1) 45%, var(--card)), color-mix(in srgb, var(--g2) 45%, var(--card))); transform: scale(1.12); box-shadow: 2px 2px 0 var(--edge); }
+  .row-end { display: flex; justify-content: space-between; align-items: center; margin-top: 14px; font-size: 12.5px; color: var(--soft); }
+
+  /* ---------- done ---------- */
+  .done-top { position: relative; display: flex; justify-content: center; margin: 2px 0 14px; }
+  .thumb {
+    width: 230px; aspect-ratio: 16 / 9; border-radius: 10px; object-fit: cover; background: var(--track); transform: rotate(-2deg);
+    border: 5px solid var(--sheet); box-shadow: 3px 4px 0 var(--edge), 0 8px 18px var(--soft-shadow);
+    animation: rise .4s ease-out both;
+  }
+  .stamp {
+    position: absolute; right: 26px; top: -10px; padding: 4px 11px; border-radius: 8px; border: 3px solid var(--stamp); color: var(--stamp);
+    font: 800 17px "DM Sans"; letter-spacing: .12em; background: color-mix(in srgb, var(--card) 70%, transparent);
+    transform: rotate(-12deg); animation: stamp .45s cubic-bezier(.2,1.4,.4,1) .35s both;
+  }
+  @keyframes stamp { from { transform: rotate(-24deg) scale(2.6); opacity: 0; } 70% { opacity: 1; } to { transform: rotate(-12deg) scale(1); opacity: 1; } }
+  .thud { animation: thud .3s ease-out .7s; }
+  @keyframes thud { 30% { transform: translateY(3px) scale(.995); } }
+  .big { font: 700 21px "Fraunces", serif; margin: 0 0 4px; animation: rise .35s ease-out .75s both; }
+  .muted { color: var(--soft); font-size: 13px; margin: 0 0 16px; word-break: break-word; animation: rise .35s ease-out .85s both; }
+  .btns { display: flex; gap: 10px; animation: rise .35s ease-out .95s both; }
+  .btns .btn { flex: 1; }
+
+  /* ---------- info panel ---------- */
+  .scrim { position: fixed; inset: 0; background: var(--scrim); opacity: 0; pointer-events: none; transition: opacity .25s; z-index: 9; }
+  .scrim.open { opacity: 1; pointer-events: auto; }
+  .panel {
+    position: fixed; left: 14px; right: 14px; bottom: 14px; top: 64px; padding: 24px 24px 18px; overflow-y: auto; z-index: 10;
+    transform: translateY(110%); transition: transform .36s cubic-bezier(.3,1.15,.5,1), background .3s;
+  }
+  .panel.open { transform: translateY(0); }
+  .panel h2 { margin: 0 0 6px; font: 700 23px "Fraunces", serif; }
+  .panel h2 em { font-style: normal; background: linear-gradient(transparent 58%, var(--hl) 58% 90%, transparent 90%); padding: 0 3px; }
+  .panel h3 { margin: 18px 0 6px; font: 700 16px "Fraunces", serif; }
+  .panel p, .panel li { font-size: 13.5px; line-height: 1.6; color: var(--soft); }
+  .panel b { color: var(--ink); font-weight: 600; }
+  .panel ol, .panel ul { padding-left: 20px; margin: 4px 0; }
+  .panel .close { position: absolute; top: 16px; right: 16px; width: 34px; height: 34px; border-radius: 50%; border: none; background: var(--track); color: var(--ink); font-size: 18px; cursor: pointer; box-shadow: 2px 2px 0 var(--edge); }
+  .foot { margin-top: 20px; font-size: 12px; color: var(--soft); display: flex; justify-content: space-between; align-items: center; }
+  .peek {
+    border: none; background: var(--track); color: var(--ink); border-radius: 999px; padding: 7px 13px; font: 600 12.5px "DM Sans";
+    cursor: pointer; box-shadow: 2px 3px 0 var(--edge); transition: transform .12s;
+  }
+  .peek:active { transform: translate(2px, 3px); box-shadow: none; }
+  .secret {
+    margin: -4px 44px 16px 0; padding: 12px 14px; border-radius: 16px; font: 700 16px "Fraunces", serif; text-align: center;
+    background: var(--secret); color: var(--ink); box-shadow: 3px 4px 0 var(--edge); animation: rise .45s cubic-bezier(.3,1.5,.5,1);
+  }
+  .chip { display: inline-block; padding: 1px 8px; border-radius: 999px; background: var(--track); font-size: 12px; font-weight: 700; color: var(--accent); }
+  .panel::-webkit-scrollbar { width: 8px; } .panel::-webkit-scrollbar-thumb { background: var(--line); border-radius: 8px; }
+</style>
+</head>
+<body>
+<div class="doodles" id="doodles"></div>
+
+<div class="app" id="app">
+  <div class="top">
+    <button class="icon-btn" id="themeBtn" title="Light / dark">
+      <svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+      <svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="4.2"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+    </button>
+    <button class="icon-btn" id="infoBtn" title="What is this?">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9.5"/><path d="M12 11v6"/><circle cx="12" cy="7.6" r=".7" fill="currentColor"/></svg>
+    </button>
+  </div>
+
+  <img class="logo" id="logo" src="icon.svg" alt="">
+  <h1>Lecture <em>PDF</em> Maker</h1>
+  <p class="sub">Paste a lecture link, get every board as a PDF.</p>
+
+  <!-- idle -->
+  <div class="card clay" id="cardStart">
+    <div class="input-row">
+      <input type="text" id="url" placeholder="Paste a YouTube link…" spellcheck="false" autocomplete="off">
+      <button class="btn" id="go">Make PDF</button>
+    </div>
+    <div class="msg" id="msg"></div>
+    <div class="hint"><span>saves to <b>Documents › Lecture Notes</b></span><span class="link" id="openFolder1">open folder</span></div>
+  </div>
+
+  <!-- working -->
+  <div class="card clay hidden" id="cardWork">
+    <div class="work-head">
+      <div class="stack" id="stack"></div>
+      <div class="work-text">
+        <div class="stage" id="stage">Getting ready…</div>
+        <div class="detail" id="detail">&nbsp;</div>
+      </div>
+      <div class="pct" id="pct">0%</div>
+    </div>
+    <div class="bar"><div class="fill" id="fill"></div></div>
+    <div class="steps" id="steps">
+      <div class="dot" title="Looking up">🔎</div>
+      <div class="dot" title="Downloading">📥</div>
+      <div class="dot" title="Watching">👀</div>
+      <div class="dot" title="Finding boards">✂️</div>
+      <div class="dot" title="Erasing the teacher">🧽</div>
+      <div class="dot" title="Making the PDF">📄</div>
+    </div>
+    <div class="row-end"><span id="eta">&nbsp;</span><span class="link" id="cancel">cancel</span></div>
+  </div>
+
+  <!-- done -->
+  <div class="card clay hidden" id="cardDone">
+    <div class="done-top" id="doneTop"></div>
+    <p class="big">Your notes are ready ✨</p>
+    <p class="muted" id="doneInfo"></p>
+    <div class="btns">
+      <button class="btn" id="openPdf">Open PDF</button>
+      <button class="btn ghost" id="showFile">Show in folder</button>
+    </div>
+    <div class="hint" style="justify-content:center"><span class="link" id="again">make another one</span></div>
+  </div>
+
+  <!-- error -->
+  <div class="card clay hidden" id="cardErr">
+    <p class="big" style="animation:none">That didn't work 😕</p>
+    <p class="muted" id="errInfo" style="animation:none"></p>
+    <div class="btns" style="animation:none"><button class="btn" id="retry">Try again</button></div>
+  </div>
+</div>
+
+<!-- info panel -->
+<div class="scrim" id="scrim"></div>
+<div class="panel clay" id="panel" role="dialog" aria-label="About Lecture PDF Maker">
+  <button class="close" id="closeInfo" aria-label="Close">×</button>
+  <div class="secret hidden" id="secret"></div>
+  <h2>Lecture <em>PDF</em> Maker</h2>
+  <p>Turns a long board or slide lecture into a neat PDF of every board, captured right before it gets erased, with the teacher taken out of the way.</p>
+
+  <h3>How it works</h3>
+  <ol>
+    <li><b>Downloads</b> the lecture (video only, up to 720p).</li>
+    <li><b>Watches</b> it one frame per second and notices whenever the board is wiped or the slide changes.</li>
+    <li><b>Grabs the fullest version</b> of each board, then uses a small AI person-detector to <b>erase the teacher</b>, filling in from moments they weren't standing in front of it.</li>
+    <li><b>Skips</b> repeats, title cards and break screens, and builds the PDF with a cover page listing where each page is in the video.</li>
+  </ol>
+
+  <h3>Good to know</h3>
+  <ul>
+    <li>Works best on blackboard, whiteboard, pen-tablet and slide lectures.</li>
+    <li>It takes roughly a quarter to a third of the video's length (a 3-hour lecture is about an hour). You can keep using your laptop meanwhile.</li>
+    <li>Each page has a little <span class="chip">page · time</span> tag so you can jump back to that part of the video.</li>
+    <li>The downloaded video is deleted when it's done. Only the PDF is kept.</li>
+    <li>For your own study notes. Please don't share other people's lectures around.</li>
+  </ul>
+
+  <div class="foot"><span>version 2.0</span><button class="peek" id="peek">✨ one more thing</button></div>
+</div>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const cards = { start: $("cardStart"), work: $("cardWork"), done: $("cardDone"), err: $("cardErr") };
+  const stageKeys = ["Looking up", "Downloading", "Watching", "Finding", "Erasing", "Putting"];
+
+  // ---- background doodles (Class 11/12 maths), placed once
+  const DOODLES = ["∫ sin x dx", "dy/dx", "lim x→0", "ⁿCᵣ", "Σ", "π", "θ", "√2", "eˣ", "log₂ 8 = 3", "a⃗ · b⃗", "i² = −1", "∞",
+                   "f(x)", "sin²θ + cos²θ = 1", "Δ", "[a b]\n[c d]", "x = (−b ± √D)/2a", "∂y/∂x", "tan θ", "ⁿPᵣ", "|A|",
+                   "∫₀¹ x² dx", "y = mx + c", "(a+b)ⁿ", "d/dx eˣ = eˣ", "P(A∩B)", "z = a + ib"];
+  (function placeDoodles() {
+    let seed = 20251; const rnd = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
+    const pool = DOODLES.slice();
+    for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
+    const box = $("doodles"); const cols = 4, rows = 6; let k = 0;
+    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+      if (rnd() < .18) continue;
+      const s = document.createElement("span");
+      s.textContent = pool[k++ % pool.length];
+      s.style.left = (c / cols * 100 + rnd() * 14 - 4) + "%";
+      s.style.top = (r / rows * 100 + rnd() * 9) + "%";
+      s.style.fontSize = (16 + rnd() * 9) + "px";
+      s.style.transform = `rotate(${(rnd() * 34 - 17).toFixed(0)}deg)`;
+      box.appendChild(s);
+    }
+  })();
+
+  function show(name) { for (const [k, el] of Object.entries(cards)) el.classList.toggle("hidden", k !== name); }
+  function api() { return window.pywebview && window.pywebview.api ? window.pywebview.api : demoApi; }
+
+  // ---- theme
+  function applyTheme(t) {
+    document.documentElement.dataset.theme = t;
+    $("logo").src = t === "dark" ? "icon-dark.svg" : "icon.svg";
+    try { api().set_theme && api().set_theme(t); } catch (e) {}
+  }
+  $("themeBtn").onclick = () => {
+    const t = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+    localStorage.setItem("theme", t); applyTheme(t);
+  };
+  window.addEventListener("pywebviewready", () => { applyTheme(document.documentElement.dataset.theme); $("url").focus(); });
+
+  function fmtEta(s) {
+    if (s == null || !isFinite(s)) return " ";
+    if (s < 60) return "almost there…";
+    const m = Math.round(s / 60);
+    return m >= 60 ? `about ${Math.floor(m / 60)} h ${m % 60} min left` : `about ${m} min left`;
+  }
+  function looksLikeUrl(u) { return /^(https?:\/\/)?(www\.|m\.)?(youtube\.com|youtu\.be)\//i.test(u) || /^https?:\/\//i.test(u); }
+
+  // ---- page stack
+  let shown = -1;
+  const SHEET = '<i class="h"></i><i></i><i></i><i class="s"></i>';
+  function renderStack(done, total) {
+    const st = $("stack");
+    if (done == null) {                       // before pages exist: a dashed "looking" sheet
+      if (shown !== -1 || !st.children.length) {
+        st.innerHTML = '<div class="sheet ghost"><i></i><i></i><i></i></div>'; shown = -1;
+      }
+      return;
+    }
+    if (done === shown) return;
+    if (shown < 0) st.innerHTML = '<div class="count" id="count"></div>';
+    const visible = Math.min(done, 6);
+    const have = st.querySelectorAll(".sheet").length;
+    for (let i = have; i < visible; i++) {
+      const s = document.createElement("div");
+      s.className = "sheet new"; s.innerHTML = SHEET;
+      const rot = ((i * 37) % 11) - 5;
+      s.style.transform = `translate(${(i % 2 ? 1 : -1) * (i % 3)}px, ${-i * 2}px) rotate(${rot}deg)`;
+      s.style.zIndex = i + 1;
+      st.insertBefore(s, $("count"));
+    }
+    if (done > 6) {                           // keep it lively past 6: re-drop the top sheet
+      const top = st.querySelectorAll(".sheet")[5];
+      top.classList.remove("new"); void top.offsetWidth; top.classList.add("new");
+    }
+    const c = $("count"); c.textContent = total ? `${done}/${total}` : done;
+    c.classList.remove("bump"); void c.offsetWidth; c.classList.add("bump");
+    shown = done;
+  }
+
+  async function start() {
+    const u = $("url").value.trim();
+    $("msg").textContent = "";
+    if (!u || !looksLikeUrl(u)) {
+      $("msg").textContent = u ? "That doesn't look like a link." : "Paste a YouTube link first.";
+      cards.start.classList.remove("shake"); void cards.start.offsetWidth; cards.start.classList.add("shake");
+      return;
+    }
+    shown = -1; $("stack").innerHTML = "";
+    onProgress({ pct: 0, stage: "Getting ready…", detail: "", eta: null });
+    show("work");
+    const r = await api().start(u.startsWith("http") ? u : "https://" + u);
+    if (r && r.error) onError(r.error);
+  }
+
+  function onProgress(d) {
+    const pct = Math.max(0, Math.min(100, d.pct || 0));
+    $("fill").style.width = pct.toFixed(1) + "%";
+    $("pct").textContent = Math.floor(pct) + "%";
+    $("stage").textContent = d.stage || "";
+    $("detail").textContent = d.detail || " ";
+    $("eta").textContent = fmtEta(d.eta);
+    renderStack(d.done, d.total);
+    const idx = stageKeys.findIndex(k => (d.stage || "").startsWith(k));
+    [...$("steps").children].forEach((el, i) => { el.classList.toggle("ok", idx >= 0 && i < idx); el.classList.toggle("on", i === idx); });
+  }
+
+  function onDone(res) {
+    const mins = Math.max(1, Math.round((res.seconds || 0) / 60));
+    $("doneInfo").textContent = `${res.pages} pages from “${res.title}” · took ${mins} min`;
+    const top = $("doneTop");
+    top.innerHTML = (res.thumb ? `<img class="thumb" src="${res.thumb}" alt="first page">`
+                               : `<div class="stack" style="transform:scale(1.4);margin:14px 0">${$("stack").innerHTML}</div>`)
+                    + '<div class="stamp">DONE ✓</div>';
+    cards.done.classList.remove("thud"); show("done"); void cards.done.offsetWidth; cards.done.classList.add("thud");
+  }
+
+  function onError(msg) { $("errInfo").textContent = msg || "Something went wrong."; show("err"); }
+  function onCancelled() { show("start"); }
+
+  $("go").onclick = start;
+  $("url").addEventListener("keydown", e => { if (e.key === "Enter") start(); });
+  $("cancel").onclick = () => { $("stage").textContent = "Stopping…"; api().cancel(); };
+  $("openPdf").onclick = () => api().open_pdf();
+  $("showFile").onclick = () => api().show_in_folder();
+  $("openFolder1").onclick = () => api().open_folder();
+  $("again").onclick = () => { $("url").value = ""; show("start"); $("url").focus(); };
+  $("retry").onclick = () => show("start");
+
+  // ---- info panel
+  const openInfo = o => { $("panel").classList.toggle("open", o); $("scrim").classList.toggle("open", o); };
+  $("infoBtn").onclick = () => openInfo(true);
+  $("closeInfo").onclick = () => openInfo(false);
+  $("scrim").onclick = () => openInfo(false);
+  document.addEventListener("keydown", e => { if (e.key === "Escape") openInfo(false); });
+  $("peek").addEventListener("click", () => {
+    const s = $("secret");
+    s.textContent = new TextDecoder().decode(Uint8Array.from(atob("ZHcgYnJlYWt1cCBwYXJhIG5haGkgaGFp"), c => c.charCodeAt(0))) + " ✨";
+    s.classList.remove("hidden"); s.style.animation = "none"; void s.offsetWidth; s.style.animation = "";
+    $("panel").scrollTo({ top: 0, behavior: "smooth" });
+  });
+
+  window.lpm = { onProgress, onDone, onError, onCancelled };
+
+  // ---- browser preview without the desktop app
+  const demoApi = {
+    _t: null,
+    start() {
+      let p = 0;
+      const st = ["Looking up the video", "Downloading the lecture", "Watching the lecture", "Finding every board", "Erasing the teacher from each page", "Putting your PDF together"];
+      const edges = [0, 2, 30, 55, 62, 97, 100];
+      this._t = setInterval(() => {
+        p += 0.5;
+        const i = Math.max(0, edges.findIndex(e => e > p) - 1);
+        const total = 12, done = i >= 4 ? Math.min(total, Math.floor((p - 62) / 35 * total)) : null;
+        onProgress({ pct: p, stage: st[Math.min(i, 5)], detail: i === 1 ? `${Math.round(p * 30)} / 900 MB  ·  9.8 MB/s` : (done != null ? `page ${Math.min(done + 1, total)} of ${total}` : ""),
+                     eta: (100 - p) * 9, done, total: done != null ? total : undefined });
+        if (p >= 100) { clearInterval(this._t); onDone({ pages: 12, title: "Binomial Theorem in One Shot", seconds: 1500, thumb: null }); }
+      }, 60);
+      return Promise.resolve({ ok: true });
+    },
+    cancel() { clearInterval(this._t); onCancelled(); },
+    open_pdf() {}, show_in_folder() {}, open_folder() {}, set_theme() {}
+  };
+
+  applyTheme(document.documentElement.dataset.theme);
+  setTimeout(() => $("url").focus(), 300);
+})();
+</script>
+</body>
+</html>

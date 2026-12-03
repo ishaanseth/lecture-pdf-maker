@@ -10,3 +10,4 @@ models/
 *.mp4
 *.webm
 *.mkv
+*.log

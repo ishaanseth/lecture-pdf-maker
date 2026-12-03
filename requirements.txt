@@ -1,7 +1,7 @@
+pywebview
 yt-dlp
-opencv-python
+mediapipe
 numpy
 img2pdf
 pillow
-scikit-image
-mediapipe
+imageio-ffmpeg
