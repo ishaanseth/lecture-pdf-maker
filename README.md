@@ -37,7 +37,9 @@
 2. Unzip it anywhere and double-click **`Lecture PDF Maker.exe`**.
 3. Paste a lecture link and hit **Make PDF**.
 
-That's all. The progress bar walks you through each step, and the PDF lands in **Documents › Lecture Notes**. Nothing to install, no terminal, and no settings to tune.
+That's all. The progress bar walks you through each step, and the PDF lands in **Documents › Lecture Notes**.
+
+**Got a whole course?** Paste the playlist link (`youtube.com/playlist?list=…`) instead. It does the videos one at a time, so a laptop without a graphics card doesn't get overloaded, and puts the numbered PDFs in a folder named after the playlist. If a video fails it's skipped and the rest carry on. Run the same playlist again and it only does the ones still missing. Nothing to install, no terminal, and no settings to tune.
 
 > Windows may show a SmartScreen warning the first time because the app isn't code-signed. Click **More info → Run anyway**.
 
@@ -168,6 +170,12 @@ Yes. It detects white boards and dark boards by itself. Slide decks work especia
 </details>
 
 <details>
+<summary><b>Can it do a whole playlist?</b></summary>
+
+Yes. Paste the playlist's own link (`youtube.com/playlist?list=…`). A link to one video that happens to be in a playlist (`watch?v=…&list=…`) makes a PDF of just that video.
+</details>
+
+<details>
 <summary><b>The teacher is still visible on some page.</b></summary>
 
 If someone stands in the same spot for the whole life of a short board, the board behind them is never visible, so it can't be recovered.
@@ -216,7 +224,6 @@ To build the Windows app yourself, run `pip install pyinstaller` and then `pytho
 - [ ] Scrolling-board support (stitch vertical pans)
 - [ ] OCR layer so the PDF is searchable
 - [ ] Clickable timestamp links on each page
-- [ ] Whole playlists in one go
 
 ## 🤝 Contributing
 

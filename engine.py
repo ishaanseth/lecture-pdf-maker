@@ -202,9 +202,10 @@ class Job:
         ("pdf", "Putting your PDF together", 97, 100),
     ]
 
-    def __init__(self, url, out_dir, on_progress=None, settings=None, test_seconds=None):
+    def __init__(self, url, out_dir, on_progress=None, settings=None, test_seconds=None, name=None):
         self.url = url.strip()
         self.out_dir = out_dir
+        self.name = name  # PDF file name (without .pdf); default: the video title
         self.on_progress = on_progress or (lambda d: None)
         self.s = settings
         self.test_seconds = test_seconds  # dev only: process just the first N seconds
@@ -238,7 +239,9 @@ class Job:
     # ---- main
     def run(self):
         self._t0 = time.time()
+        _lower_priority()
         self.work = tempfile.mkdtemp(prefix="lecture-pdf-")
+        frames = valid = pages = masks = kept = None
         try:
             info = self._lookup()
             video = self._download(info)
@@ -256,7 +259,9 @@ class Job:
             return {"pdf": pdf, "pages": len(imgs), "title": info.get("title") or "",
                     "seconds": round(time.time() - self._t0), "thumb": _thumb(imgs[0][0]) if imgs else None}
         finally:
-            shutil.rmtree(self.work, ignore_errors=True)
+            # frames.npy is memory-mapped; Windows won't delete it until every view of it is released
+            frames = valid = pages = masks = kept = None  # noqa: F841
+            _remove_dir(self.work)
 
     # ---- stages
     def _ydl_opts(self, **extra):
@@ -538,7 +543,7 @@ class Job:
             im.save(path, quality=90)
             blobs.append(path)
         os.makedirs(self.out_dir, exist_ok=True)
-        base = os.path.join(self.out_dir, safe_filename(title))
+        base = os.path.join(self.out_dir, safe_filename(self.name or title))
         dst, k = base + ".pdf", 2
         while os.path.exists(dst):
             dst, k = f"{base} ({k}).pdf", k + 1
@@ -612,6 +617,126 @@ def _cover_pages(title, url, index, size):
         d.text((W - 80, H - 62), "made with Lecture PDF Maker", font=fs, fill=soft, anchor="ra")
         pages.append(im)
     return pages
+
+
+def _remove_dir(path):
+    import gc
+    for attempt in range(6):
+        gc.collect()
+        shutil.rmtree(path, ignore_errors=True)
+        if not os.path.exists(path):
+            return
+        time.sleep(0.5)
+
+
+def _lower_priority():
+    """Run the heavy work below normal priority so the laptop stays usable (Windows only)."""
+    if os.name == "nt":
+        try:
+            import ctypes
+            ctypes.windll.kernel32.SetPriorityClass(ctypes.windll.kernel32.GetCurrentProcess(), 0x4000)
+        except Exception:
+            pass
+
+
+# ---------------------------------------------------------------- playlists
+def is_playlist_url(url):
+    """A playlist's own page (youtube.com/playlist?list=...). A watch link that merely carries
+    &list= is treated as that one video, which is what people usually mean."""
+    return bool(re.match(r"https?://(www\.|m\.|music\.)?youtube\.com/playlist\?", url.strip(), re.I)
+                and "list=" in url)
+
+
+class Batch:
+    """A whole playlist, one video after another (never in parallel, to go easy on the CPU).
+    PDFs go into a folder named after the playlist, numbered in playlist order. Videos that
+    already have a PDF there are skipped, so a cancelled batch picks up where it stopped."""
+
+    def __init__(self, url, out_dir, on_progress=None):
+        self.url = url.strip()
+        self.out_dir = out_dir
+        self.on_progress = on_progress or (lambda d: None)
+        self._cancel = threading.Event()
+        self.job = None
+
+    def cancel(self):
+        self._cancel.set()
+        if self.job:
+            self.job.cancel()
+
+    def _list(self):
+        import yt_dlp
+        self.on_progress({"pct": 0, "stage": "Reading the playlist", "detail": "", "eta": None})
+        opts = {"quiet": True, "no_warnings": True, "extract_flat": "in_playlist", "logger": _QuietLogger()}
+        try:
+            with yt_dlp.YoutubeDL(opts) as y:
+                info = y.extract_info(self.url, download=False)
+        except Exception as e:
+            raise FriendlyError(_explain_ytdlp(e).replace("this video", "this playlist").replace("This video", "This playlist"))
+        vids = []
+        for e in info.get("entries") or []:
+            if not e or e.get("title") in ("[Private video]", "[Deleted video]") or e.get("live_status") == "is_upcoming":
+                continue
+            u = e.get("url") or ""
+            if not u.startswith("http"):
+                u = "https://www.youtube.com/watch?v=" + (e.get("id") or u)
+            vids.append({"url": u, "title": e.get("title") or "Lecture", "dur": e.get("duration") or 0})
+        if not vids:
+            raise FriendlyError("This playlist has no videos I can open (they may be private or deleted).")
+        return info.get("title") or "Playlist", vids
+
+    def run(self):
+        t0 = time.time()
+        title, vids = self._list()
+        folder = os.path.join(self.out_dir, safe_filename(title))
+        os.makedirs(folder, exist_ok=True)
+        n, width = len(vids), max(2, len(str(len(vids))))
+        avg = sum(v["dur"] for v in vids) / max(1, sum(1 for v in vids if v["dur"])) or 3600
+        weight = [v["dur"] or avg for v in vids]
+        made, skipped, failed, pages, thumb, last_pdf = 0, 0, [], 0, None, None
+        todo = []
+        for i, v in enumerate(vids):
+            v["name"] = f"{i + 1:0{width}d} - {v['title']}"
+            if os.path.exists(os.path.join(folder, safe_filename(v["name"]) + ".pdf")):
+                skipped += 1
+            else:
+                todo.append(i)
+        total_w = sum(weight[i] for i in todo) or 1
+        done_w, work_t0 = 0.0, time.time()
+        for k, i in enumerate(todo):
+            if self._cancel.is_set():
+                raise Cancelled()
+            v = vids[i]
+            info = {"i": i + 1, "n": n, "k": k + 1, "todo": len(todo), "title": v["title"],
+                    "made": made, "failed": len(failed), "skipped": skipped}
+
+            def relay(d, v=v, i=i, info=info):
+                frac = (done_w + weight[i] * d.get("pct", 0) / 100) / total_w
+                el = time.time() - work_t0
+                d = dict(d, batch=dict(info, pct=round(frac * 100, 2)),
+                         eta=el * (1 - frac) / frac if frac > .02 and el > 30 else None)
+                self.on_progress(d)
+
+            self.job = Job(v["url"], folder, relay, name=v["name"])
+            try:
+                r = self.job.run()
+                made += 1
+                pages += r["pages"]
+                thumb, last_pdf = r.get("thumb") or thumb, r["pdf"]
+            except Cancelled:
+                raise
+            except FriendlyError as e:
+                failed.append({"title": v["title"], "error": str(e)})
+            except Exception as e:
+                failed.append({"title": v["title"], "error": f"Something went wrong ({type(e).__name__})."})
+            done_w += weight[i]
+        if not made and failed:
+            if len(failed) == 1:
+                raise FriendlyError(failed[0]["error"])
+            raise FriendlyError(f"None of the {len(failed)} videos worked. The first one said: {failed[0]['error']}")
+        return {"batch": True, "folder": folder, "pdf": last_pdf, "title": title, "videos": n, "made": made,
+                "skipped": skipped, "failed": failed, "pages": pages, "thumb": thumb,
+                "seconds": round(time.time() - t0)}
 
 
 class _QuietLogger:

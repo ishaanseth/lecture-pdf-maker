@@ -75,6 +75,7 @@ class Api:
         self.job = None
         self.thread = None
         self.pdf = None
+        self.folder = None
         self._last_push = 0
         self._last_done = None
 
@@ -82,7 +83,9 @@ class Api:
     def start(self, url):
         if self.thread and self.thread.is_alive():
             return {"error": "Already working on one. Wait for it to finish or cancel it."}
-        self.job = engine.Job(url, output_dir(), self._on_progress)
+        cls = engine.Batch if engine.is_playlist_url(url) else engine.Job
+        self.job = cls(url, output_dir(), self._on_progress)
+        self.folder = None
         self.thread = threading.Thread(target=self._run, daemon=True)
         self.thread.start()
         return {"ok": True}
@@ -110,7 +113,9 @@ class Api:
             open_path(self.pdf)
 
     def show_in_folder(self):
-        if self.pdf and os.path.exists(self.pdf):
+        if self.folder and os.path.isdir(self.folder):
+            open_path(self.folder)
+        elif self.pdf and os.path.exists(self.pdf):
             if os.name == "nt":
                 subprocess.Popen(["explorer", "/select,", os.path.normpath(self.pdf)])
             else:
@@ -131,7 +136,9 @@ class Api:
 
     def _on_progress(self, d):
         now = time.time()
-        if now - self._last_push > 0.25 or d.get("pct", 0) >= 100 or d.get("done") != self._last_done:
+        if (now - self._last_push > 0.25 or d.get("pct", 0) >= 100 or d.get("done") != self._last_done
+                or d.get("stage") != getattr(self, "_last_stage", None)):
+            self._last_stage = d.get("stage")
             self._last_push = now
             self._last_done = d.get("done")
             self._js("onProgress", d)
@@ -139,7 +146,8 @@ class Api:
     def _run(self):
         try:
             res = self.job.run()
-            self.pdf = res["pdf"]
+            self.pdf = res.get("pdf")
+            self.folder = res.get("folder")
             self._js("onDone", res)
         except engine.Cancelled:
             self._js("onCancelled", None)

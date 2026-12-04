@@ -134,6 +134,14 @@
   .msg { margin: 8px 2px 0; font-size: 13px; color: var(--danger); min-height: 18px; font-weight: 600; }
 
   /* ---------- working ---------- */
+  .batch { margin: -2px 0 22px; padding: 10px 12px 11px; border-radius: 14px; background: var(--field); box-shadow: inset 2px 2px 5px var(--inset-lo); }
+  .batch-top { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; font-size: 12.5px; color: var(--soft); }
+  .batch-top b { font: 700 14px "Fraunces", serif; color: var(--ink); white-space: nowrap; }
+  .batch-title { margin: 3px 0 8px; font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .bar.thin { height: 7px; }
+  .bar.thin .fill::after { display: none; }
+  .fails { margin: -8px 0 14px; padding: 8px 12px; border-radius: 12px; background: var(--field); font-size: 12px; color: var(--soft); text-align: left; max-height: 84px; overflow: auto; }
+  .fails b { color: var(--ink); font-weight: 600; }
   .work-head { display: flex; gap: 16px; align-items: center; margin-bottom: 14px; }
   .stack { position: relative; width: 62px; height: 78px; flex: none; }
   .sheet {
@@ -244,11 +252,16 @@
       <button class="btn" id="go">Make PDF</button>
     </div>
     <div class="msg" id="msg"></div>
-    <div class="hint"><span>saves to <b>Documents › Lecture Notes</b></span><span class="link" id="openFolder1">open folder</span></div>
+    <div class="hint"><span>saves to <b>Documents › Lecture Notes</b> · playlists work too</span><span class="link" id="openFolder1">open folder</span></div>
   </div>
 
   <!-- working -->
   <div class="card clay hidden" id="cardWork">
+    <div class="batch hidden" id="batch">
+      <div class="batch-top"><b id="batchCount">Video 1 of 1</b><span id="batchStats"></span></div>
+      <div class="batch-title" id="batchTitle"></div>
+      <div class="bar thin"><div class="fill" id="batchFill"></div></div>
+    </div>
     <div class="work-head">
       <div class="stack" id="stack"></div>
       <div class="work-text">
@@ -272,8 +285,9 @@
   <!-- done -->
   <div class="card clay hidden" id="cardDone">
     <div class="done-top" id="doneTop"></div>
-    <p class="big">Your notes are ready ✨</p>
+    <p class="big" id="doneBig">Your notes are ready ✨</p>
     <p class="muted" id="doneInfo"></p>
+    <div class="fails hidden" id="fails"></div>
     <div class="btns">
       <button class="btn" id="openPdf">Open PDF</button>
       <button class="btn ghost" id="showFile">Show in folder</button>
@@ -309,12 +323,13 @@
   <ul>
     <li>Works best on blackboard, whiteboard, pen-tablet and slide lectures.</li>
     <li>It takes roughly a quarter to a third of the video's length (a 3-hour lecture is about an hour). You can keep using your laptop meanwhile.</li>
+    <li>Paste a <b>playlist</b> link (youtube.com/playlist?list=…) to do every video in it, one at a time so your laptop doesn't get overloaded. The PDFs go into a folder named after the playlist. Run the same playlist again and it skips the videos that are already done.</li>
     <li>Each page has a little <span class="chip">page · time</span> tag so you can jump back to that part of the video.</li>
     <li>The downloaded video is deleted when it's done. Only the PDF is kept.</li>
     <li>For your own study notes. Please don't share other people's lectures around.</li>
   </ul>
 
-  <div class="foot"><span>version 2.0</span><button class="peek" id="peek">✨ one more thing</button></div>
+  <div class="foot"><span>version 2.1</span><button class="peek" id="peek">✨ one more thing</button></div>
 </div>
 
 <script>
@@ -407,28 +422,65 @@
       cards.start.classList.remove("shake"); void cards.start.offsetWidth; cards.start.classList.add("shake");
       return;
     }
-    shown = -1; $("stack").innerHTML = "";
+    shown = -1; lastVideo = null; $("stack").innerHTML = "";
     onProgress({ pct: 0, stage: "Getting ready…", detail: "", eta: null });
     show("work");
     const r = await api().start(u.startsWith("http") ? u : "https://" + u);
     if (r && r.error) onError(r.error);
   }
 
+  let lastVideo = null;
   function onProgress(d) {
+    const b = d.batch;
+    $("batch").classList.toggle("hidden", !b);
+    if (b) {
+      if (b.i !== lastVideo) { lastVideo = b.i; shown = -1; $("stack").innerHTML = ""; }
+      $("batchCount").textContent = `Video ${b.i} of ${b.n}`;
+      const bits = [];
+      if (b.made) bits.push(`${b.made} done`);
+      if (b.skipped) bits.push(`${b.skipped} already done`);
+      if (b.failed) bits.push(`${b.failed} failed`);
+      $("batchStats").textContent = bits.join(" · ");
+      $("batchTitle").textContent = b.title || "";
+      $("batchFill").style.width = Math.max(0, Math.min(100, b.pct || 0)).toFixed(1) + "%";
+    }
     const pct = Math.max(0, Math.min(100, d.pct || 0));
     $("fill").style.width = pct.toFixed(1) + "%";
     $("pct").textContent = Math.floor(pct) + "%";
     $("stage").textContent = d.stage || "";
     $("detail").textContent = d.detail || " ";
-    $("eta").textContent = fmtEta(d.eta);
+    $("eta").textContent = b && d.eta != null && d.eta >= 60 ? fmtEta(d.eta).replace(" left", " left for the playlist") : fmtEta(d.eta);
     renderStack(d.done, d.total);
-    const idx = stageKeys.findIndex(k => (d.stage || "").startsWith(k));
+    const idx = (d.stage || "").startsWith("Reading") ? 0 : stageKeys.findIndex(k => (d.stage || "").startsWith(k));
     [...$("steps").children].forEach((el, i) => { el.classList.toggle("ok", idx >= 0 && i < idx); el.classList.toggle("on", i === idx); });
   }
 
+  function took(sec) {
+    const m = Math.max(1, Math.round((sec || 0) / 60));
+    return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`;
+  }
+  const esc = t => String(t).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
   function onDone(res) {
-    const mins = Math.max(1, Math.round((res.seconds || 0) / 60));
-    $("doneInfo").textContent = `${res.pages} pages from “${res.title}” · took ${mins} min`;
+    const batch = !!res.batch;
+    $("fails").classList.toggle("hidden", !(batch && res.failed && res.failed.length));
+    $("showFile").classList.toggle("hidden", batch && !res.pdf);
+    if (batch) {
+      const bits = [`${res.pages} pages`, `took ${took(res.seconds)}`];
+      if (res.skipped) bits.push(`${res.skipped} were already done`);
+      $("doneBig").textContent = !res.made && res.skipped ? "All done already ✨" : res.made === 1 ? "1 PDF ready ✨" : `${res.made} PDFs ready ✨`;
+      if (!res.made && res.skipped) bits.splice(0, 2, `every video already had its PDF`);
+      $("doneInfo").textContent = `From “${res.title}” · ` + bits.join(" · ");
+      $("openPdf").textContent = "Open folder";
+      $("showFile").textContent = "Open last PDF";
+      $("fails").innerHTML = (res.failed || []).map(f => `<div><b>${esc(f.title)}</b>: ${esc(f.error)}</div>`).join("");
+      if (res.failed && res.failed.length) $("fails").insertAdjacentHTML("afterbegin", `<div style="margin-bottom:4px">${res.failed.length === 1 ? "1 video didn't work" : res.failed.length + " videos didn't work"}, so it was skipped:</div>`.replace("it was", res.failed.length === 1 ? "it was" : "they were"));
+    } else {
+      $("doneBig").textContent = "Your notes are ready ✨";
+      $("doneInfo").textContent = `${res.pages} pages from “${res.title}” · took ${took(res.seconds)}`;
+      $("openPdf").textContent = "Open PDF";
+      $("showFile").textContent = "Show in folder";
+    }
+    lastDone = res;
     const top = $("doneTop");
     top.innerHTML = (res.thumb ? `<img class="thumb" src="${res.thumb}" alt="first page">`
                                : `<div class="stack" style="transform:scale(1.4);margin:14px 0">${$("stack").innerHTML}</div>`)
@@ -442,8 +494,9 @@
   $("go").onclick = start;
   $("url").addEventListener("keydown", e => { if (e.key === "Enter") start(); });
   $("cancel").onclick = () => { $("stage").textContent = "Stopping…"; api().cancel(); };
-  $("openPdf").onclick = () => api().open_pdf();
-  $("showFile").onclick = () => api().show_in_folder();
+  let lastDone = null;
+  $("openPdf").onclick = () => lastDone && lastDone.batch ? api().show_in_folder() : api().open_pdf();
+  $("showFile").onclick = () => lastDone && lastDone.batch ? api().open_pdf() : api().show_in_folder();
   $("openFolder1").onclick = () => api().open_folder();
   $("again").onclick = () => { $("url").value = ""; show("start"); $("url").focus(); };
   $("retry").onclick = () => show("start");
@@ -466,7 +519,8 @@
   // ---- browser preview without the desktop app
   const demoApi = {
     _t: null,
-    start() {
+    start(u) {
+      if (/playlist/.test(u || "")) return this.batch();
       let p = 0;
       const st = ["Looking up the video", "Downloading the lecture", "Watching the lecture", "Finding every board", "Erasing the teacher from each page", "Putting your PDF together"];
       const edges = [0, 2, 30, 55, 62, 97, 100];
@@ -478,6 +532,19 @@
                      eta: (100 - p) * 9, done, total: done != null ? total : undefined });
         if (p >= 100) { clearInterval(this._t); onDone({ pages: 12, title: "Binomial Theorem in One Shot", seconds: 1500, thumb: null }); }
       }, 60);
+      return Promise.resolve({ ok: true });
+    },
+    batch() {
+      let p = 0; const n = 8, titles = ["Sets L1", "Sets L2", "Relations and Functions L1", "Relations and Functions L2", "Trigonometry L1", "Trigonometry L2", "Complex Numbers", "Binomial Theorem"];
+      this._t = setInterval(() => {
+        p += 0.6; const i = Math.min(n - 1, Math.floor(p / 100 * n)), vp = (p / 100 * n - i) * 100;
+        const done = vp > 62 ? Math.min(10, Math.floor((vp - 62) / 35 * 10)) : null;
+        onProgress({ pct: vp, stage: vp < 30 ? "Downloading the lecture" : vp < 62 ? "Watching the lecture" : "Erasing the teacher from each page", detail: "",
+                     eta: (100 - p) * 90, done, total: done != null ? 10 : undefined,
+                     batch: { i: i + 1, n, title: titles[i], made: Math.max(0, i - 1), skipped: 0, failed: i > 3 ? 1 : 0, pct: p } });
+        if (p >= 100) { clearInterval(this._t); onDone({ batch: true, made: 7, videos: 8, skipped: 0, pages: 96, title: "Class 11 Maths: full course", seconds: 16000, thumb: null, pdf: "x",
+                          failed: [{ title: "Relations and Functions L2", error: "YouTube wants a sign-in for this video (age-restricted or members-only), so it can't be downloaded." }] }); }
+      }, 50);
       return Promise.resolve({ ok: true });
     },
     cancel() { clearInterval(this._t); onCancelled(); },
